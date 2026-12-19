@@ -21,26 +21,29 @@ TOKENIZER_ID = os.getenv("KRONOS_TOKENIZER_ID", "NeoQuasar/Kronos-Tokenizer-2k")
 MAX_CONTEXT = int(os.getenv("KRONOS_MAX_CONTEXT", "512"))
 NUM_SAMPLES = int(os.getenv("KRONOS_SAMPLES", "12"))
 
-# (okx_bar, gate_interval, kucoin_type, step_sec, horizon_steps)
+# (okx_bar, gate_interval, kucoin_type, step_sec, horizon_steps, min_bars)
 TF_SPECS = {
-    "15m": ("15m", "15m", "15min", 900, 24),
-    "1h": ("1H", "1h", "1hour", 3600, 24),
-    "4h": ("4H", "4h", "4hour", 14400, 18),
+    "15m": ("15m", "15m", "15min", 900, 24, 50),
+    "1h": ("1H", "1h", "1hour", 3600, 24, 50),
+    "4h": ("4H", "4h", "4hour", 14400, 18, 50),
+    "1d": ("1D", "1d", "1day", 86400, 14, 50),
+    "1w": ("1W", "7d", "1week", 604800, 12, 30),
+    "1M": ("1M", "30d", "1month", 2592000, 8, 18),
 }
 
 SYMBOLS = ("BTC", "ETH")
 
 
-def _fetch_okx(symbol: str, bar: str, limit: int = 200) -> pd.DataFrame:
+def _fetch_okx(symbol: str, bar: str, limit: int = 200, min_bars: int = 50) -> pd.DataFrame:
     inst_id = f"{symbol}-USDT"
     url = f"https://www.okx.com/api/v5/market/candles?instId={inst_id}&bar={bar}&limit={limit}"
-    with httpx.Client(timeout=12.0, headers={"User-Agent": "GOAT-Kronos/1.0"}) as client:
+    with httpx.Client(timeout=12.0, headers={"User-Agent": "GOAT-Forecast/1.0"}) as client:
         r = client.get(url)
         r.raise_for_status()
         payload = r.json()
     raw = payload.get("data") or []
-    if len(raw) < 50:
-        raise ValueError(f"OKX returned only {len(raw)} candles")
+    if len(raw) < min_bars:
+        raise ValueError(f"OKX returned only {len(raw)} candles (need {min_bars})")
 
     rows = []
     for row in reversed(raw):
@@ -52,19 +55,18 @@ def _fetch_okx(symbol: str, bar: str, limit: int = 200) -> pd.DataFrame:
     return pd.DataFrame(rows)
 
 
-def _fetch_gate(symbol: str, interval: str, limit: int = 200) -> pd.DataFrame:
+def _fetch_gate(symbol: str, interval: str, limit: int = 200, min_bars: int = 50) -> pd.DataFrame:
     pair = f"{symbol}_USDT"
     url = f"https://api.gateio.ws/api/v4/spot/candlesticks?currency_pair={pair}&interval={interval}&limit={limit}"
-    with httpx.Client(timeout=12.0, headers={"User-Agent": "GOAT-Kronos/1.0"}) as client:
+    with httpx.Client(timeout=12.0, headers={"User-Agent": "GOAT-Forecast/1.0"}) as client:
         r = client.get(url)
         r.raise_for_status()
         raw = r.json()
-    if not isinstance(raw, list) or len(raw) < 50:
+    if not isinstance(raw, list) or len(raw) < min_bars:
         raise ValueError("Gate.io returned insufficient candles")
 
     rows = []
     for row in raw:
-        # Gate: [ts_sec, quote_vol, close, high, low, open, base_vol]
         ts_s = int(row[0])
         amt = float(row[1])
         c, h, l, o = float(row[2]), float(row[3]), float(row[4]), float(row[5])
@@ -73,19 +75,18 @@ def _fetch_gate(symbol: str, interval: str, limit: int = 200) -> pd.DataFrame:
     return pd.DataFrame(rows)
 
 
-def _fetch_kucoin(symbol: str, kc_type: str, limit: int = 200) -> pd.DataFrame:
+def _fetch_kucoin(symbol: str, kc_type: str, limit: int = 200, min_bars: int = 50) -> pd.DataFrame:
     url = f"https://api.kucoin.com/api/v1/market/candles?type={kc_type}&symbol={symbol}-USDT"
-    with httpx.Client(timeout=12.0, headers={"User-Agent": "GOAT-Kronos/1.0"}) as client:
+    with httpx.Client(timeout=12.0, headers={"User-Agent": "GOAT-Forecast/1.0"}) as client:
         r = client.get(url)
         r.raise_for_status()
         payload = r.json()
     raw = payload.get("data") or []
-    if len(raw) < 50:
+    if len(raw) < min_bars:
         raise ValueError("KuCoin returned insufficient candles")
 
     rows = []
     for row in reversed(raw[:limit]):
-        # KuCoin: [ts_sec, open, close, high, low, volume, turnover]
         ts_s = int(row[0])
         o, c, h, l = float(row[1]), float(row[2]), float(row[3]), float(row[4])
         vol, amt = float(row[5]), float(row[6])
@@ -94,12 +95,12 @@ def _fetch_kucoin(symbol: str, kc_type: str, limit: int = 200) -> pd.DataFrame:
 
 
 def fetch_candles(symbol: str, tf: str) -> pd.DataFrame:
-    okx_bar, gate_iv, kc_type, _, _ = TF_SPECS[tf]
+    okx_bar, gate_iv, kc_type, _, _, min_bars = TF_SPECS[tf]
     errs = []
     for name, fn in (
-        ("OKX", lambda: _fetch_okx(symbol, okx_bar)),
-        ("Gate", lambda: _fetch_gate(symbol, gate_iv)),
-        ("KuCoin", lambda: _fetch_kucoin(symbol, kc_type)),
+        ("OKX", lambda: _fetch_okx(symbol, okx_bar, 200, min_bars)),
+        ("Gate", lambda: _fetch_gate(symbol, gate_iv, 200, min_bars)),
+        ("KuCoin", lambda: _fetch_kucoin(symbol, kc_type, 200, min_bars)),
     ):
         try:
             df = fn()
@@ -112,7 +113,7 @@ def fetch_candles(symbol: str, tf: str) -> pd.DataFrame:
 
 
 def run_forecast(predictor: KronosPredictor, symbol: str, tf: str) -> dict:
-    _, _, _, step_sec, horizon = TF_SPECS[tf]
+    _, _, _, step_sec, horizon, _ = TF_SPECS[tf]
     df = fetch_candles(symbol, tf)
 
     x_df = df[["open", "high", "low", "close", "volume", "amount"]].reset_index(drop=True)
@@ -122,7 +123,10 @@ def run_forecast(predictor: KronosPredictor, symbol: str, tf: str) -> dict:
     y_ts = pd.Series(pd.to_datetime(future_unix, unit="s", utc=True)).dt.tz_localize(None)
 
     current_price = float(df["close"].iloc[-1])
-    paths: List[List[float]] = []
+    close_paths: List[List[float]] = []
+    high_paths: List[List[float]] = []
+    low_paths: List[List[float]] = []
+    vol_paths: List[List[float]] = []
 
     pred_dfs = predictor.predict_batch(
         df_list=[x_df] * NUM_SAMPLES,
@@ -136,21 +140,54 @@ def run_forecast(predictor: KronosPredictor, symbol: str, tf: str) -> dict:
     )
     for pred_df in pred_dfs:
         closes = [float(v) for v in pred_df["close"].values[:horizon]]
+        highs = [float(v) for v in pred_df["high"].values[:horizon]]
+        lows = [float(v) for v in pred_df["low"].values[:horizon]]
+        amts = [float(v) for v in pred_df["amount"].values[:horizon]] if "amount" in pred_df.columns else [0.0] * horizon
         if len(closes) == horizon and all(np.isfinite(c) and c > 0 for c in closes):
-            paths.append(closes)
+            close_paths.append(closes)
+            high_paths.append([h if np.isfinite(h) and h > 0 else c for h, c in zip(highs, closes)])
+            low_paths.append([l if np.isfinite(l) and l > 0 else c for l, c in zip(lows, closes)])
+            vol_paths.append([max(0.0, a) if np.isfinite(a) else 0.0 for a in amts])
 
-    if not paths:
-        raise RuntimeError(f"Kronos produced no valid paths for {symbol} {tf}")
+    if not close_paths:
+        raise RuntimeError(f"Forecast model produced no valid paths for {symbol} {tf}")
 
-    arr = np.array(paths, dtype=np.float64)
+    arr = np.array(close_paths, dtype=np.float64)
+    arr_h = np.array(high_paths, dtype=np.float64)
+    arr_l = np.array(low_paths, dtype=np.float64)
+    arr_v = np.array(vol_paths, dtype=np.float64)
+
     medians = np.median(arr, axis=0)
     uppers = np.percentile(arr, 90, axis=0)
     lowers = np.percentile(arr, 10, axis=0)
+    med_h = np.median(arr_h, axis=0)
+    med_l = np.median(arr_l, axis=0)
+    med_v = np.median(arr_v, axis=0)
+
+    # Build clean chained OHLC forecast candlesticks from median trajectory
+    forecast_candles = []
+    prev_c = current_price
+    for i in range(horizon):
+        o = prev_c
+        c = float(medians[i])
+        hi = max(o, c, float(med_h[i]))
+        lo = min(o, c, float(med_l[i]))
+        forecast_candles.append(
+            {
+                "ts": future_unix[i],
+                "o": round(o, 4),
+                "h": round(hi, 4),
+                "l": round(lo, 4),
+                "c": round(c, 4),
+                "v": round(float(med_v[i]), 2),
+            }
+        )
+        prev_c = c
 
     final_prices = arr[:, -1]
     upside_prob = float(np.mean(final_prices > current_price) * 100.0)
 
-    hist_ret = np.diff(np.log(df["close"].values[-25:]))
+    hist_ret = np.diff(np.log(df["close"].values[-min(25, len(df)):]))
     hist_vol = float(np.std(hist_ret)) if len(hist_ret) > 2 else 0.01
     path_vols = [float(np.std(np.diff(np.log(np.concatenate([[current_price], p]))))) for p in arr]
     vol_amp_prob = float(np.mean([pv > hist_vol * 1.15 for pv in path_vols]) * 100.0)
@@ -160,7 +197,8 @@ def run_forecast(predictor: KronosPredictor, symbol: str, tf: str) -> dict:
     target_low = float(lowers[-1])
     expected_return_pct = ((target_median - current_price) / current_price) * 100.0
 
-    hist_slice = df.tail(48)
+    hist_bars = min(48, len(df))
+    hist_slice = df.tail(hist_bars)
     history = [
         {
             "ts": int(r.ts),
@@ -198,7 +236,8 @@ def run_forecast(predictor: KronosPredictor, symbol: str, tf: str) -> dict:
         "targetLow": round(target_low, 4),
         "history": history,
         "forecast": forecast_pts,
-        "samplePaths": [[round(float(x), 4) for x in p] for p in paths[:6]],
+        "forecastCandles": forecast_candles,
+        "samplePaths": [[round(float(x), 4) for x in p] for p in close_paths[:6]],
         "updatedAt": int(time.time() * 1000),
     }
 
@@ -212,7 +251,7 @@ def main():
     out_dir.mkdir(parents=True, exist_ok=True)
 
     t0 = time.time()
-    print(f"Loading official Kronos tokenizer={TOKENIZER_ID} model={MODEL_ID}...", flush=True)
+    print(f"Loading model={MODEL_ID} tokenizer={TOKENIZER_ID}...", flush=True)
     tokenizer = KronosTokenizer.from_pretrained(TOKENIZER_ID)
     model = Kronos.from_pretrained(MODEL_ID)
     predictor = KronosPredictor(model, tokenizer, device="cpu", max_context=MAX_CONTEXT)
