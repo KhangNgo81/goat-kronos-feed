@@ -163,18 +163,38 @@ def run_forecast(predictor: KronosPredictor, symbol: str, tf: str) -> dict:
     medians = np.median(arr, axis=0)
     uppers = np.percentile(arr, 90, axis=0)
     lowers = np.percentile(arr, 10, axis=0)
-    med_h = np.median(arr_h, axis=0)
-    med_l = np.median(arr_l, axis=0)
-    med_v = np.median(arr_v, axis=0)
 
-    # Build clean chained OHLC forecast candlesticks from median trajectory
+    # Pick the Medoid real Kronos trajectory closest to consensus median (and matching majority direction)
+    # so forecast candlesticks have authentic bull/bear bodies & natural waves instead of flattened dojis!
+    norm_dists = np.mean(((arr - medians) / max(current_price, 1e-6)) ** 2, axis=1)
+    consensus_up = float(np.mean(arr[:, -1] > current_price)) >= 0.5
+    scores = []
+    for idx in range(len(arr)):
+        path_up = bool(arr[idx, -1] >= current_price)
+        dir_penalty = 0.0 if path_up == consensus_up else 0.0005
+        scores.append(float(norm_dists[idx]) + dir_penalty)
+    best_idx = int(np.argmin(scores))
+
+    # Recent average historical bar range for realistic wick proportioning
+    hist_ranges = (df["high"].values[-min(24, len(df)):] - df["low"].values[-min(24, len(df)):])
+    avg_hist_range = float(np.median(hist_ranges)) if len(hist_ranges) > 0 else current_price * 0.015
+
+    rep_c = arr[best_idx]
+    rep_h = arr_h[best_idx]
+    rep_l = arr_l[best_idx]
+    rep_v = arr_v[best_idx]
+
     forecast_candles = []
     prev_c = current_price
     for i in range(horizon):
         o = prev_c
-        c = float(medians[i])
-        hi = max(o, c, float(med_h[i]))
-        lo = min(o, c, float(med_l[i]))
+        c = float(rep_c[i])
+        body_hi = max(o, c)
+        body_lo = min(o, c)
+        body = body_hi - body_lo
+        max_wick = max(body * 1.4, avg_hist_range * 0.9)
+        hi = min(body_hi + max_wick, max(body_hi, float(rep_h[i])))
+        lo = max(max(0.01, body_lo - max_wick), min(body_lo, float(rep_l[i])))
         forecast_candles.append(
             {
                 "ts": future_unix[i],
@@ -182,7 +202,7 @@ def run_forecast(predictor: KronosPredictor, symbol: str, tf: str) -> dict:
                 "h": round(hi, 4),
                 "l": round(lo, 4),
                 "c": round(c, 4),
-                "v": round(float(med_v[i]), 2),
+                "v": round(float(rep_v[i]), 2),
             }
         )
         prev_c = c
