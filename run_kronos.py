@@ -124,17 +124,17 @@ def run_forecast(predictor: KronosPredictor, symbol: str, tf: str) -> dict:
     current_price = float(df["close"].iloc[-1])
     paths: List[List[float]] = []
 
-    for _ in range(NUM_SAMPLES):
-        pred_df = predictor.predict(
-            df=x_df,
-            x_timestamp=x_ts,
-            y_timestamp=y_ts,
-            pred_len=horizon,
-            T=1.0,
-            top_p=0.9,
-            sample_count=1,
-            verbose=False,
-        )
+    pred_dfs = predictor.predict_batch(
+        df_list=[x_df] * NUM_SAMPLES,
+        x_timestamp_list=[x_ts] * NUM_SAMPLES,
+        y_timestamp_list=[y_ts] * NUM_SAMPLES,
+        pred_len=horizon,
+        T=1.0,
+        top_p=0.9,
+        sample_count=1,
+        verbose=False,
+    )
+    for pred_df in pred_dfs:
         closes = [float(v) for v in pred_df["close"].values[:horizon]]
         if len(closes) == horizon and all(np.isfinite(c) and c > 0 for c in closes):
             paths.append(closes)
