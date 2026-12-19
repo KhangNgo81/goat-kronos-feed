@@ -1,0 +1,68 @@
+name: Update GOAT Kronos BTC/ETH Forecasts
+
+on:
+  push:
+    branches: [main]
+  schedule:
+    # Run every 20 minutes (100% free unlimited on Public GitHub repos)
+    - cron: "*/20 * * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: kronos-feed-update
+  cancel-in-progress: true
+
+jobs:
+  forecast:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: "pip"
+          cache-dependency-path: "requirements.txt"
+
+      - name: Cache Hugging Face Kronos weights
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/huggingface
+          key: kronos-weights-mini-2k-v1
+
+      - name: Install CPU-only PyTorch & dependencies
+        run: |
+          pip install torch --index-url https://download.pytorch.org/whl/cpu
+          pip install -r requirements.txt
+
+      - name: Clone official shiyu-coder/Kronos model package
+        run: git clone --depth 1 https://github.com/shiyu-coder/Kronos.git /tmp/kronos_repo
+
+      - name: Run official Kronos-mini forecasts for BTC & ETH (15m, 1h, 4h)
+        env:
+          KRONOS_REPO_DIR: /tmp/kronos_repo
+          KRONOS_MODEL_ID: NeoQuasar/Kronos-mini
+          KRONOS_TOKENIZER_ID: NeoQuasar/Kronos-Tokenizer-2k
+          KRONOS_SAMPLES: "12"
+        run: python run_kronos.py --out-dir /tmp/kronos_out
+
+      - name: Publish fresh JSON feed to orphan feed branch (zero history bloat)
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          mkdir -p /tmp/feed_repo/data
+          cp /tmp/kronos_out/*.json /tmp/feed_repo/data/
+          cd /tmp/feed_repo
+          git init -b feed
+          git config user.name "GOAT Kronos Bot"
+          git config user.email "actions@github.com"
+          git add data/*.json
+          git commit -m "chore: update Kronos BTC/ETH forecasts ($(date -u +'%Y-%m-%d %H:%M UTC'))"
+          git remote add origin "https://x-access-token:${GITHUB_TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
+          git push --force origin feed
