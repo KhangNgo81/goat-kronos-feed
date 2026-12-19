@@ -301,6 +301,21 @@ def main():
     except Exception as exc:
         print(f"[social-vip] non-fatal: {exc}", flush=True)
 
+    # Also mirror Tree News live X (Twitter) wire so Cloudflare Worker gets real x.com posts with zero blocks
+    try:
+        with httpx.Client(timeout=12.0, headers={"User-Agent": "Mozilla/5.0 (compatible; GOAT-Hub/1.0)"}) as client:
+            tr = client.get("https://news.treeofalpha.com/api/news?limit=30")
+            if tr.status_code == 200:
+                rows = tr.json()
+                if isinstance(rows, list) and len(rows) > 0:
+                    (out_dir / "tree-wire.json").write_text(
+                        json.dumps(rows[:30], separators=(",", ":")),
+                        encoding="utf-8",
+                    )
+                    print(f"[tree-wire] Saved {len(rows[:30])} live Tree News / X items", flush=True)
+    except Exception as exc:
+        print(f"[tree-wire] non-fatal: {exc}", flush=True)
+
     if not succeeded:
         raise SystemExit("All forecasts failed!")
 
