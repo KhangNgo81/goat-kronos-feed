@@ -1,8 +1,11 @@
 import argparse
+import html as html_lib
 import json
 import os
+import re
 import sys
 import time
+from email.utils import parsedate_to_datetime
 from pathlib import Path
 from typing import List
 
@@ -287,8 +290,74 @@ def main():
     }
     (out_dir / "meta.json").write_text(json.dumps(meta, indent=2), encoding="utf-8")
 
+    # Also harvest VIP KOL / Whale social headlines (Elon, Trump, CZ, Vitalik, Saylor, Hayes, Armstrong, Sun, Toly)
+    try:
+        vip_items = collect_vip_social_rss()
+        (out_dir / "social-vip.json").write_text(
+            json.dumps({"items": vip_items, "updatedAt": int(time.time() * 1000)}, separators=(",", ":")),
+            encoding="utf-8",
+        )
+        print(f"[social-vip] Saved {len(vip_items)} VIP headlines", flush=True)
+    except Exception as exc:
+        print(f"[social-vip] non-fatal: {exc}", flush=True)
+
     if not succeeded:
         raise SystemExit("All forecasts failed!")
+
+
+def _clean_xml_text(raw: str) -> str:
+    s = re.sub(r"<!\[CDATA\[([\s\S]*?)\]\]>", r"\1", raw)
+    s = re.sub(r"<[^>]+>", " ", s)
+    s = html_lib.unescape(s)
+    return re.sub(r"\s+", " ", s).strip()
+
+
+def collect_vip_social_rss() -> List[dict]:
+    queries = [
+        '("Elon Musk" OR "Donald Trump" OR "Changpeng Zhao" OR "CZ" OR "Vitalik Buterin" OR "Michael Saylor") (crypto OR bitcoin OR dogecoin OR ethereum OR bnb)',
+        '("Arthur Hayes" OR "Brian Armstrong" OR "Justin Sun" OR "Anatoly Yakovenko") (crypto OR bitcoin OR solana OR tron OR coinbase)',
+    ]
+    seen = set()
+    items = []
+    with httpx.Client(timeout=12.0, headers={"User-Agent": "Mozilla/5.0 (compatible; GOAT-Hub/1.0)"}) as client:
+        for q in queries:
+            try:
+                r = client.get(
+                    "https://news.google.com/rss/search",
+                    params={"q": q, "hl": "en-US", "gl": "US", "ceid": "US:en"},
+                )
+                if r.status_code != 200:
+                    continue
+                for block in re.findall(r"<item[\s\S]*?</item>", r.text, flags=re.I)[:22]:
+                    tm = re.search(r"<title[^>]*>([\s\S]*?)</title>", block, flags=re.I)
+                    lm = re.search(r"<link[^>]*>([\s\S]*?)</link>", block, flags=re.I)
+                    dm = re.search(r"<pubDate[^>]*>([\s\S]*?)</pubDate>", block, flags=re.I)
+                    sm = re.search(r"<source[^>]*>([\s\S]*?)</source>", block, flags=re.I)
+                    title = _clean_xml_text(tm.group(1)) if tm else ""
+                    link = _clean_xml_text(lm.group(1)) if lm else ""
+                    source = _clean_xml_text(sm.group(1)) if sm else "X / Social"
+                    if not title or not link.startswith("http"):
+                        continue
+                    dash = title.rfind(" - ")
+                    if dash > 25 and len(title) - dash < 42:
+                        if not sm:
+                            source = title[dash + 3 :].strip()
+                        title = title[:dash].strip()
+                    key = re.sub(r"[^a-z0-9]", "", title.lower())[:40]
+                    if not key or key in seen:
+                        continue
+                    seen.add(key)
+                    pub_ms = int(time.time() * 1000)
+                    if dm:
+                        try:
+                            pub_ms = int(parsedate_to_datetime(_clean_xml_text(dm.group(1))).timestamp() * 1000)
+                        except Exception:
+                            pass
+                    items.append({"title": title, "link": link, "description": "", "pubDateMs": pub_ms, "source": source})
+            except Exception:
+                continue
+    items.sort(key=lambda x: x["pubDateMs"], reverse=True)
+    return items[:36]
 
 
 if __name__ == "__main__":
