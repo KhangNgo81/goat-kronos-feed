@@ -1,0 +1,22 @@
+{
+  "ok": true,
+  "model": "NeoQuasar/Kronos-mini",
+  "tokenizer": "NeoQuasar/Kronos-Tokenizer-2k",
+  "samples": 12,
+  "succeeded": [
+    "BTC-15m",
+    "BTC-1h",
+    "BTC-4h",
+    "BTC-1d",
+    "BTC-1w",
+    "BTC-1M",
+    "ETH-15m",
+    "ETH-1h",
+    "ETH-4h",
+    "ETH-1d",
+    "ETH-1w",
+    "ETH-1M"
+  ],
+  "failed": [],
+  "updatedAt": 1798299374109
+}
