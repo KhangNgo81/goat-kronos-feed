@@ -52,6 +52,10 @@ jobs:
           KRONOS_SAMPLES: "12"
         run: python run_kronos.py --out-dir /tmp/kronos_out
 
+      - name: Collect BTC/ETH Options GEX, Skew, Max Pain & Top 100 Vol Squeeze Radar
+        continue-on-error: true
+        run: python collect_options.py --out-dir /tmp/kronos_out
+
       - name: Publish fresh JSON feed to orphan feed branch (zero history bloat)
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
