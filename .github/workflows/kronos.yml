@@ -56,6 +56,10 @@ jobs:
         continue-on-error: true
         run: python collect_options.py --out-dir /tmp/kronos_out
 
+      - name: Run V3 OI Squeeze 70/30 Walk-Forward Backtest (6H auto-refresh, $0)
+        continue-on-error: true
+        run: python collect_squeeze_walkforward.py --out-dir /tmp/kronos_out --refresh-hours 6
+
       - name: Publish fresh JSON feed to orphan feed branch (zero history bloat)
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
