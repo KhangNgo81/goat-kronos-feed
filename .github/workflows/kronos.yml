@@ -52,6 +52,10 @@ jobs:
           KRONOS_SAMPLES: "12"
         run: python run_kronos.py --out-dir /tmp/kronos_out
 
+      - name: Collect News & Socials VIP KOLs + Tree News / X Wire ($0)
+        continue-on-error: true
+        run: python collect_intel.py --out-dir /tmp/kronos_out
+
       - name: Collect BTC/ETH Options GEX, Skew, Max Pain & Top 100 Vol Squeeze Radar
         continue-on-error: true
         run: python collect_options.py --out-dir /tmp/kronos_out
@@ -67,6 +71,10 @@ jobs:
       - name: Collect TradFi Macro, CME Gap, Cliff Unlocks & Protocol Fundamentals ($0)
         continue-on-error: true
         run: python collect_tokenomics_macro.py --out-dir /tmp/kronos_out
+
+      - name: Collect Derivatives & US Institutional Flow V2 (ETF BTC/ETH/SOL, Dry Powder, 30D Z-Score, HLP)
+        continue-on-error: true
+        run: python collect_derivatives_flow.py --out-dir /tmp/kronos_out
 
       - name: Publish fresh JSON feed to orphan feed branch (zero history bloat)
         env:
