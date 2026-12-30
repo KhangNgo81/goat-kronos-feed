@@ -60,6 +60,10 @@ jobs:
         continue-on-error: true
         run: python collect_squeeze_walkforward.py --out-dir /tmp/kronos_out --refresh-hours 6
 
+      - name: Collect Market Breadth, Sector RRG, RS Leaders, Pairs Z-Score & Upbit Kimchi ($0)
+        continue-on-error: true
+        run: python collect_breadth_pairs.py --out-dir /tmp/kronos_out
+
       - name: Publish fresh JSON feed to orphan feed branch (zero history bloat)
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
