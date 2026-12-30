@@ -64,6 +64,10 @@ jobs:
         continue-on-error: true
         run: python collect_breadth_pairs.py --out-dir /tmp/kronos_out
 
+      - name: Collect TradFi Macro, CME Gap, Cliff Unlocks & Protocol Fundamentals ($0)
+        continue-on-error: true
+        run: python collect_tokenomics_macro.py --out-dir /tmp/kronos_out
+
       - name: Publish fresh JSON feed to orphan feed branch (zero history bloat)
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
