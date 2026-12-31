@@ -76,6 +76,10 @@ jobs:
         continue-on-error: true
         run: python collect_derivatives_flow.py --out-dir /tmp/kronos_out
 
+      - name: Collect Public 5-Venue Perpetual Universe (raw market data only, $0)
+        continue-on-error: true
+        run: python collect_squeeze_universe.py --out-dir /tmp/kronos_out
+
       - name: Publish fresh JSON feed to orphan feed branch (zero history bloat)
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

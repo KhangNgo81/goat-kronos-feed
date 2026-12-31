@@ -1,14 +1,9 @@
 #!/usr/bin/env python3
 """
-GOAT OI Squeeze Bot V3 — Automated 70/30 Walk-Forward Backtest Collector ($0/month)
-Pure Python 3.11+ stdlib (zero extra dependencies).
-- Preserves previous JSON from orphan `feed` branch if younger than `--refresh-hours` (default 6h)
-  so 20-minute Kronos runs stay fast and never wipe `squeeze-walkforward.json`.
-- When due (or `--force`), fetches real historical 1H candles + Gate.io `contract_stats`
-  (OI, L/S ratio, top-trader L/S) + BTC regime across Top 24 liquid crypto USDT perpetuals,
-  simulates conservative SL-first 3-stage TP trades (Dynamic Friction + 8H funding),
-  trains V3 Hierarchical Empirical Bayes E[R] weights strictly on IS 70%,
-  and evaluates Baseline / V2.2 Adaptive / V3 Bayesian strictly on OOS 30%.
+GOAT Public Perpetual Walk-Forward Benchmark ($0/month)
+NOTE (IP Protection): Runs ONLY generic public benchmark rules on Gate.io 1H public market data.
+Contains ZERO proprietary live-engine score formulas, ZERO adaptive rule thresholds, and ZERO
+live production Bayesian weights. Emits generic `squeeze-walkforward.json` benchmark schema.
 """
 
 from __future__ import annotations

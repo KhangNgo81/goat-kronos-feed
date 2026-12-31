@@ -379,10 +379,14 @@ def fetch_coinbase_premium_v2(cb_hist: list[float]) -> dict[str, Any] | None:
 
     series: list[dict[str, Any]] = []
     us_vals, other_vals = [], []
+    current_hour_sec = (int(datetime.now(timezone.utc).timestamp()) // 3600) * 3600
     if isinstance(cb_candles, list):
         for r in cb_candles[:180]:
             try:
                 ts_sec = int(r[0])
+                # Skip in-progress current hour candle (Coinbase candles lag behind Binance Vision)
+                if ts_sec >= current_hour_sec:
+                    continue
                 cb_close = safe_float(r[4])
                 sp_close = spot_map.get(ts_sec, 0.0)
                 if cb_close <= 0 or sp_close <= 0:
@@ -407,6 +411,13 @@ def fetch_coinbase_premium_v2(cb_hist: list[float]) -> dict[str, Any] | None:
 
     denom_live = live_spot * live_usdt
     prem_live = round(((live_cb - denom_live) / denom_live) * 100.0, 4) if live_cb > 0 and denom_live > 0 else series[-1]["premiumPct"]
+    if live_cb > 0 and denom_live > 0:
+        series.append({"ts": current_hour_sec * 1000, "premiumPct": prem_live})
+        hr_now = datetime.fromtimestamp(current_hour_sec, tz=timezone.utc).hour
+        if 13 <= hr_now <= 19:
+            us_vals.append(prem_live)
+        else:
+            other_vals.append(prem_live)
     sig = "US_BUYING" if prem_live >= 0.02 else ("US_SELLING" if prem_live <= -0.02 else "NEUTRAL")
     z30 = z_score(prem_live, cb_hist + [x["premiumPct"] for x in series])
 
