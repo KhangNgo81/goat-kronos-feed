@@ -256,18 +256,22 @@ def collect_universe() -> dict[str, Any]:
             add_venue("OKX", sym, px, okx_oi_map.get(sym, 0.0), vol, None, 8.0, chg, None)
 
     rows: list[dict[str, Any]] = []
+    supply_candidates: list[tuple[float, str, int, float]] = []
     active_venues: set[str] = set()
     for sym, e in agg.items():
         mc_info = mcap_map.get(sym)
         if not mc_info or mc_info["mc"] < 2_000_000:
             continue
-        if e["oiUsd"] < 2_000_000 or e["vol24hUsd"] < 5_000_000:
+        if e["oiUsd"] < 1_500_000 or e["vol24hUsd"] < 3_000_000:
             continue
         px = (e["priceNum"] / e["priceDen"]) if e["priceDen"] > 0 else e["fallbackPrice"]
         if mc_info["px"] > 0 and (px / mc_info["px"] > 5.0 or px / mc_info["px"] < 0.2):
             continue
-        oi_coins = (e["oiUsd"] / px) if px > 0 else 0.0
         sup = mc_info["sup"]
+        supply_candidates.append((e["oiUsd"], sym, int(round(mc_info["mc"])), round(sup, 2)))
+        if e["oiUsd"] < 2_000_000 or e["vol24hUsd"] < 5_000_000:
+            continue
+        oi_coins = (e["oiUsd"] / px) if px > 0 else 0.0
         oi_mc = (oi_coins / sup) if sup > 0 else (e["oiUsd"] / mc_info["mc"])
         if oi_mc < 0.08 or oi_mc > 15.0:
             continue
@@ -291,16 +295,39 @@ def collect_universe() -> dict[str, Any]:
             "hasGate": bool(e["hasGate"]),
         })
 
-    rows.sort(key=lambda x: (x["oiMcInvariant"], x["vol24hUsd"]), reverse=True)
-    top_rows = rows[:45]
+    # Balance LONG-bias (funding <= 0) and SHORT-bias (funding > 0) candidates so Cloud never skews 1-sided
+    long_rows = sorted(
+        [r for r in rows if r["funding8hEqPct"] <= 0],
+        key=lambda x: (x["oiMcInvariant"], x["vol24hUsd"]),
+        reverse=True,
+    )[:30]
+    short_rows = sorted(
+        [r for r in rows if r["funding8hEqPct"] > 0],
+        key=lambda x: (x["oiMcInvariant"], x["vol24hUsd"]),
+        reverse=True,
+    )[:30]
+    seen_syms: set[str] = set()
+    balanced_rows: list[dict[str, Any]] = []
+    for r in long_rows + short_rows:
+        if r["symbol"] in seen_syms:
+            continue
+        seen_syms.add(r["symbol"])
+        balanced_rows.append(r)
+    balanced_rows.sort(key=lambda x: (x["oiMcInvariant"], x["vol24hUsd"]), reverse=True)
+
+    supply_candidates.sort(key=lambda x: x[0], reverse=True)
+    supply_table: dict[str, list[float]] = {
+        sym: [mc, sup] for _, sym, mc, sup in supply_candidates[:200]
+    }
 
     return {
-        "schemaVersion": 1,
+        "schemaVersion": 2,
         "updatedAt": now_ms,
         "source": "5venue-public",
         "venueCount": len(active_venues),
         "venues": sorted(active_venues),
-        "symbols": top_rows,
+        "symbols": balanced_rows[:60],
+        "supplyTable": supply_table,
     }
 
 

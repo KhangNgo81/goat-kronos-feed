@@ -1,0 +1,55 @@
+name: Fast Update Squeeze 5-Venue Universe
+
+on:
+  schedule:
+    # Lightweight stdlib-only collector (~10s, $0/month on public repos)
+    - cron: "*/15 * * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: kronos-feed-update
+  cancel-in-progress: false
+
+jobs:
+  universe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Checkout main collector
+        uses: actions/checkout@v4
+        with:
+          sparse-checkout: |
+            collect_squeeze_universe.py
+          sparse-checkout-cone-mode: false
+
+      - name: Set up Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Collect raw 5-venue perpetual universe + supplyTable ($0, stdlib only)
+        run: python collect_squeeze_universe.py --out-dir /tmp/sq_out
+
+      - name: Update ONLY data/squeeze-universe.json on feed branch
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          git clone --depth 1 --branch feed --single-branch "https://x-access-token:${GITHUB_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" /tmp/feed_repo
+          mkdir -p /tmp/feed_repo/data
+          cp /tmp/sq_out/squeeze-universe.json /tmp/feed_repo/data/squeeze-universe.json
+          cd /tmp/feed_repo
+          git config user.name "GOAT Kronos Bot"
+          git config user.email "actions@github.com"
+          git add data/squeeze-universe.json
+          if git diff --cached --quiet; then
+            echo "No changes to squeeze-universe.json"
+            exit 0
+          fi
+          git commit -m "chore: refresh squeeze-universe ($(date -u +'%Y-%m-%d %H:%M UTC'))"
+          if ! git push origin feed; then
+            git pull --rebase origin feed
+            git push origin feed
+          fi
